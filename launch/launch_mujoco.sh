@@ -1,32 +1,46 @@
 #!/usr/bin/env bash
 # ═══════════════════════════════════════════════════════════════════
-#  Launch MuJoCo Sim Node for ik_arm
+#  Launch the ik_arm + MuJoCo combined ROS 2 launch file
 # ═══════════════════════════════════════════════════════════════════
 #
 #  Usage:
-#    ./launch/launch_mujoco.sh                        # visualize mode
-#    ./launch/launch_mujoco.sh physics                # physics mode
-#    ./launch/launch_mujoco.sh physics offscreen      # + offscreen rendering
+#    ./launch/launch_mujoco.sh                        # physics (headless)
+#    ./launch/launch_mujoco.sh physics none           # explicit default
+#    ./launch/launch_mujoco.sh visualize              # mirror joint_states
+#    ./launch/launch_mujoco.sh visualize window       # GLFW window
 #
-#  Prerequisites: ROS2 Jazzy sourced, colcon build done
+#  Prerequisites: ROS 2 Jazzy and the colcon workspace are sourced, and the
+#  ik_arm + ik_sim packages are built (colcon build --packages-select ik_arm ik_sim).
+#  The project-local .venv is selected automatically when present.
 # ═══════════════════════════════════════════════════════════════════
 
+set -euo pipefail
+
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-MODE="${1:-visualize}"
+MODE="${1:-physics}"
 RENDER="${2:-none}"
 
-# Source ROS2 (adjust path if needed)
 if [ -f /opt/ros/jazzy/setup.bash ]; then
+    # setup.bash needs bash; this script runs under bash.
     source /opt/ros/jazzy/setup.bash
 fi
 
-echo "═══ ik_sim — MuJoCo Sim Node ═══"
+if [ -x "$SCRIPT_DIR/.venv/bin/python" ]; then
+    export IK_SIM_PYTHON="$SCRIPT_DIR/.venv/bin/python"
+    export PATH="$SCRIPT_DIR/.venv/bin:$PATH"
+fi
+
+if ! command -v ros2 >/dev/null 2>&1; then
+    echo "error: ros2 not found; source /opt/ros/jazzy/setup.bash first" >&2
+    exit 1
+fi
+
+echo "═══ ik_sim — ik_arm + MuJoCo ═══"
 echo "  Mode:       $MODE"
 echo "  Render:     $RENDER"
-echo "  Python:     $(which python3.12)"
-echo "═══════════════════════════════════"
+echo "  Python:     ${IK_SIM_PYTHON:-$(command -v python3.12 || command -v python3)}"
+echo "════════════════════════════════"
 
-exec python3.12 "$SCRIPT_DIR/scripts/mujoco_sim_node.py" \
-    --ros-args \
-    -p "mode:=$MODE" \
-    -p "render_mode:=$RENDER"
+exec ros2 launch ik_sim ik_arm_with_mujoco.launch.py \
+    "mode:=$MODE" \
+    "render_mode:=$RENDER"

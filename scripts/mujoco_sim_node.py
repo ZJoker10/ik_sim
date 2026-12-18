@@ -25,6 +25,7 @@ import time
 import numpy as np
 
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rcl_interfaces.msg import SetParametersResult
 
@@ -47,6 +48,9 @@ class MuJoCoSimNode(Node):
             "models", "puma560.xml"))
         self.declare_parameter("mode", "visualize")
         self.declare_parameter("render_mode", "none")  # none | offscreen | window
+        self.declare_parameter("joint_states_topic", "/joint_states")
+        self.declare_parameter("joint_commands_topic", "/joint_commands")
+        self.declare_parameter("joint_states_sim_topic", "/joint_states_sim")
         self.declare_parameter("physics_rate", 500.0)
         self.declare_parameter("loop_rate", 100.0)
         self.declare_parameter("kp", 5.0)
@@ -117,9 +121,11 @@ class MuJoCoSimNode(Node):
 
     def _setup_visualize(self):
         """Visualize mode: subscribe to /joint_states, mirror in MuJoCo."""
+        joint_states_topic = self.get_parameter("joint_states_topic").value
         self._joint_state_sub = self.create_subscription(
-            JointState, "joint_states", self._cb_joint_state, 10)
-        self.get_logger().info("  Mode: visualize — sub /joint_states")
+            JointState, joint_states_topic, self._cb_joint_state, 10)
+        self.get_logger().info(
+            f"  Mode: visualize — sub {joint_states_topic}")
 
     def _cb_joint_state(self, msg: JointState):
         """Set MuJoCo qpos from received joint state."""
@@ -138,11 +144,14 @@ class MuJoCoSimNode(Node):
 
     def _setup_physics(self):
         """Physics mode: PD control tracking joint commands."""
+        joint_commands_topic = self.get_parameter("joint_commands_topic").value
+        joint_states_sim_topic = self.get_parameter(
+            "joint_states_sim_topic").value
         self._joint_cmd_sub = self.create_subscription(
-            Float64MultiArray, "joint_commands",
+            Float64MultiArray, joint_commands_topic,
             self._cb_joint_cmd, 10)
         self._sim_joint_state_pub = self.create_publisher(
-            JointState, "joint_states_sim", 10)
+            JointState, joint_states_sim_topic, 10)
 
         self._target_q = np.zeros(self.nq)
         self._kp = self.get_parameter("kp").value
@@ -151,7 +160,8 @@ class MuJoCoSimNode(Node):
         self._gear = self.model.actuator_gear[:, 0]
 
         self.get_logger().info(
-            f"  Mode: physics — sub /joint_commands, pub /joint_states_sim")
+            f"  Mode: physics — sub {joint_commands_topic}, "
+            f"pub {joint_states_sim_topic}")
         self.get_logger().info(
             f"  PD gains: kp={self._kp}, kd={self._kd}")
 
@@ -349,11 +359,18 @@ def main(args=None):
     node = MuJoCoSimNode()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
-        node.destroy_node()
-        rclpy.shutdown()
+        try:
+            node.destroy_node()
+        except KeyboardInterrupt:
+            pass
+        if rclpy.ok():
+            try:
+                rclpy.shutdown()
+            except KeyboardInterrupt:
+                pass
 
 
 if __name__ == "__main__":

@@ -1,0 +1,4 @@
+# Python 3.12 (ROS 2 Jazzy). Install into a project-local venv.
+mujoco==3.10.0
+numpy==1.26.4
+PyYAML==6.0.2
